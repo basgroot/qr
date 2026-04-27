@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR Code Generator</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f0f2f5;
+      font-family: system-ui, sans-serif;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.10);
+      padding: 2.5rem 2rem;
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: #1a1a2e;
+      text-align: center;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      padding: 0.65rem 0.9rem;
+      border: 1.5px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 1rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    input[type="text"]:focus {
+      border-color: #6366f1;
+    }
+
+    button {
+      padding: 0.65rem 1.2rem;
+      background: #6366f1;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+
+    button:hover { background: #4f46e5; }
+    button:active { background: #4338ca; }
+
+    #qr-output {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 60px;
+    }
+
+    #qr-output canvas,
+    #qr-output img {
+      border-radius: 8px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    }
+
+    .logo-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    .logo-row label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #4b5563;
+    }
+
+    .logo-upload-area {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .logo-upload-btn {
+      padding: 0.5rem 1rem;
+      background: #f3f4f6;
+      color: #374151;
+      border: 1.5px dashed #d1d5db;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+      white-space: nowrap;
+    }
+
+    .logo-upload-btn:hover {
+      background: #e5e7eb;
+      border-color: #6366f1;
+    }
+
+    #logo-preview {
+      width: 36px;
+      height: 36px;
+      object-fit: contain;
+      border-radius: 6px;
+      border: 1.5px solid #e5e7eb;
+      display: none;
+    }
+
+    #logo-clear {
+      background: none;
+      border: none;
+      color: #9ca3af;
+      font-size: 1.1rem;
+      cursor: pointer;
+      padding: 0 0.25rem;
+      display: none;
+      line-height: 1;
+    }
+
+    #logo-clear:hover { color: #ef4444; background: none; }
+
+    .error {
+      color: #ef4444;
+      font-size: 0.9rem;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>QR Code Generator</h1>
+    <div class="input-row">
+      <input type="text" id="qr-input" placeholder="Enter text or URL..." />
+      <button id="generate-btn">Generate</button>
+    </div>
+    <div class="logo-row">
+      <label>Logo (optional)</label>
+      <div class="logo-upload-area">
+        <button type="button" class="logo-upload-btn" id="logo-upload-btn">Upload logo</button>
+        <input type="file" id="logo-file" accept="image/*" style="display:none" />
+        <img id="logo-preview" alt="logo preview" />
+        <button type="button" id="logo-clear" title="Remove logo">&#x2715;</button>
+      </div>
+    </div>
+    <div id="qr-output"></div>
+  </div>
+
+  <!-- QR code library (pure JS, no build step needed) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"></script>
+  <script>
+    const input      = document.getElementById('qr-input');
+    const btn        = document.getElementById('generate-btn');
+    const output     = document.getElementById('qr-output');
+    const logoFile   = document.getElementById('logo-file');
+    const logoUpBtn  = document.getElementById('logo-upload-btn');
+    const logoPreview = document.getElementById('logo-preview');
+    const logoClear  = document.getElementById('logo-clear');
+
+    let logoImage = null; // HTMLImageElement when a logo is loaded
+
+    logoUpBtn.addEventListener('click', () => logoFile.click());
+
+    logoFile.addEventListener('change', () => {
+      const file = logoFile.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          logoImage = img;
+          logoPreview.src = e.target.result;
+          logoPreview.style.display = 'block';
+          logoClear.style.display = 'inline';
+          logoUpBtn.textContent = 'Change logo';
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    logoClear.addEventListener('click', () => {
+      logoImage = null;
+      logoFile.value = '';
+      logoPreview.src = '';
+      logoPreview.style.display = 'none';
+      logoClear.style.display = 'none';
+      logoUpBtn.textContent = 'Upload logo';
+    });
+
+    function generate() {
+      const text = input.value.trim();
+      output.innerHTML = '';
+
+      if (!text) {
+        output.innerHTML = '<span class="error">Please enter some text first.</span>';
+        return;
+      }
+
+      // Use higher error correction when a logo will overlay the QR code
+      const errorLevel = logoImage ? 'H' : 'M';
+
+      const canvas = document.createElement('canvas');
+      QRCode.toCanvas(canvas, text, { width: 240, margin: 2, errorCorrectionLevel: errorLevel }, (err) => {
+        if (err) {
+          output.innerHTML = '<span class="error">Failed to generate QR code.</span>';
+          return;
+        }
+
+        if (logoImage) {
+          const ctx = canvas.getContext('2d');
+          // Logo occupies ~20% of the QR width, centred
+          const logoSize = canvas.width * 0.20;
+          const x = (canvas.width  - logoSize) / 2;
+          const y = (canvas.height - logoSize) / 2;
+          const pad = 4;
+
+          // White background behind logo for readability
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.roundRect(x - pad, y - pad, logoSize + pad * 2, logoSize + pad * 2, 6);
+          ctx.fill();
+
+          ctx.drawImage(logoImage, x, y, logoSize, logoSize);
+        }
+
+        output.appendChild(canvas);
+      });
+    }
+
+    btn.addEventListener('click', generate);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') generate(); });
+  </script>
+</body>
+</html>

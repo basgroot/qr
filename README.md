@@ -4,10 +4,10 @@ Two single-file, zero-build web apps that run entirely in the browser. No server
 
 ## Apps
 
-| App | Path | Purpose |
-|---|---|---|
-| **Generator** | `browser/index.html` | Create QR codes from text/URLs, with optional centred logo overlay. |
-| **Scanner** | `mobile/index.html` | Use a phone (or laptop) camera to scan and decode QR codes. |
+| App | Path | Live | Purpose |
+|---|---|---|---|
+| **Generator** | `browser/index.html` | [Open](https://basgroot.github.io/qr/browser/) | Create QR codes from text/URLs, with optional centred logo overlay. |
+| **Scanner** | `mobile/index.html` | [Open](https://basgroot.github.io/qr/mobile/) | Use a phone (or laptop) camera to scan and decode QR codes. |
 
 ## Generator (`browser/index.html`)
 
@@ -32,8 +32,8 @@ A camera-based QR scanner intended primarily for mobile devices (also works on l
 
 1. Open the page on the device. **It must be served over HTTPS** (or `localhost`) — browsers block camera access on plain `http://`.
 2. Tap **Start camera** and grant the camera permission prompt.
-3. Point the rear camera at a QR code; it decodes automatically.
-4. The result is shown below. URLs become clickable, and a **Copy** button is provided.
+3. Point the rear camera at a QR code; it decodes automatically (with a short vibration on supported devices).
+4. The decoded value is shown below as plain text, with a **Copy** button to copy it to the clipboard.
 5. Use **Flip** to switch between front/rear cameras, or **Scan again** to restart.
 
 ### How decoding works

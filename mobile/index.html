@@ -77,6 +77,23 @@
 
     .scanner.active .placeholder { display: none; }
 
+    /* Live tilt-angle readout while scanning */
+    .angle-hud {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(0,0,0,0.6);
+      color: #fff;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.3rem 0.6rem;
+      border-radius: 6px;
+      pointer-events: none;
+      display: none;
+    }
+
+    .scanner.active .angle-hud { display: block; }
+
     button {
       padding: 0.7rem 1.2rem;
       background: #6366f1;
@@ -131,6 +148,12 @@
 
     .result-box a { color: #6366f1; }
 
+    .result-angle {
+      font-size: 0.85rem;
+      color: #4b5563;
+    }
+    .result-angle b { color: #1a1a2e; }
+
     .result-actions {
       display: flex;
       gap: 0.5rem;
@@ -162,6 +185,7 @@
     <div class="scanner" id="scanner">
       <video id="video" playsinline muted></video>
       <div class="reticle"></div>
+      <div class="angle-hud" id="angle-hud">Zoeken…</div>
       <div class="placeholder" id="placeholder">Camera preview will appear here</div>
     </div>
 
@@ -173,6 +197,7 @@
     <div class="result" id="result" style="display:none">
       <label>Scanned result</label>
       <div class="result-box" id="result-box"></div>
+      <div class="result-angle" id="result-angle"></div>
       <div class="result-actions">
         <button id="copy-btn" class="secondary">Copy</button>
         <button id="rescan-btn">Scan again</button>
@@ -193,6 +218,8 @@
     const switchBtn   = document.getElementById('switch-btn');
     const result      = document.getElementById('result');
     const resultBox   = document.getElementById('result-box');
+    const resultAngle = document.getElementById('result-angle');
+    const angleHud    = document.getElementById('angle-hud');
     const copyBtn     = document.getElementById('copy-btn');
     const rescanBtn   = document.getElementById('rescan-btn');
     const errorEl     = document.getElementById('error');
@@ -203,6 +230,34 @@
     let facingMode = 'environment'; // rear camera by default
     let detector = null;            // native BarcodeDetector if available
     let canvas, ctx;                // used for the jsQR fallback
+
+    // Estimate the tilt angle (in degrees) of the code relative to the camera.
+    // A real QR code is square, so foreshortening makes one pair of opposite
+    // edges shorter than the other. The ratio of average edge lengths ≈ cos(tilt),
+    // which is rotation-invariant because we measure the QR's own edges.
+    function estimateTiltAngle(c) {
+      if (!c) return null;
+      const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      const top    = d(c.tl, c.tr);
+      const bottom = d(c.bl, c.br);
+      const left   = d(c.tl, c.bl);
+      const right  = d(c.tr, c.br);
+      const wH = (top + bottom) / 2;
+      const wV = (left + right) / 2;
+      if (!wH || !wV) return null;
+      const ratio = Math.min(wH, wV) / Math.max(wH, wV);
+      const deg = Math.acos(Math.max(-1, Math.min(1, ratio))) * 180 / Math.PI;
+      return Math.round(deg);
+    }
+
+    // Qualitative label for a tilt angle.
+    function angleLabel(deg) {
+      if (deg == null) return '';
+      if (deg < 15) return 'recht voor';
+      if (deg < 35) return 'licht schuin';
+      if (deg < 55) return 'schuin';
+      return 'sterk schuin';
+    }
 
     // Prefer the native BarcodeDetector API when the browser supports QR codes.
     async function initDetector() {
@@ -274,11 +329,19 @@
 
       if (video.readyState === video.HAVE_ENOUGH_DATA) {
         let value = null;
+        let corners = null;
 
         try {
           if (detector) {
             const codes = await detector.detect(video);
-            if (codes.length) value = codes[0].rawValue;
+            if (codes.length) {
+              value = codes[0].rawValue;
+              const cp = codes[0].cornerPoints;
+              // Spec order: topLeft, topRight, bottomRight, bottomLeft
+              if (cp && cp.length === 4) {
+                corners = { tl: cp[0], tr: cp[1], br: cp[2], bl: cp[3] };
+              }
+            }
           } else {
             canvas.width  = video.videoWidth;
             canvas.height = video.videoHeight;
@@ -287,20 +350,37 @@
             const code = jsQR(imgData.data, imgData.width, imgData.height, {
               inversionAttempts: 'dontInvert'
             });
-            if (code) value = code.data;
+            if (code) {
+              value = code.data;
+              const l = code.location;
+              corners = {
+                tl: l.topLeftCorner,
+                tr: l.topRightCorner,
+                br: l.bottomRightCorner,
+                bl: l.bottomLeftCorner
+              };
+            }
           }
         } catch (_) { /* keep scanning */ }
 
         if (value) {
-          onDetected(value);
+          const angle = estimateTiltAngle(corners);
+          updateHud(angle);
+          onDetected(value, angle);
           return;
         }
       }
 
+      angleHud.textContent = 'Zoeken…';
       rafId = requestAnimationFrame(scanLoop);
     }
 
-    function onDetected(value) {
+    function updateHud(angle) {
+      angleHud.textContent =
+        angle == null ? 'Hoek: n.v.t.' : `Hoek: ~${angle}° (${angleLabel(angle)})`;
+    }
+
+    function onDetected(value, angle) {
       scanning = false;
       stopCamera();
 
@@ -309,6 +389,12 @@
 
       // Always display the raw scanned code as plain text
       resultBox.textContent = value;
+
+      // Show the estimated tilt angle at the moment of capture
+      resultAngle.innerHTML =
+        angle == null
+          ? 'Kantelhoek: <b>onbekend</b>'
+          : `Kantelhoek: <b>~${angle}°</b> (${angleLabel(angle)})`;
 
       copyBtn.onclick = async () => {
         try {

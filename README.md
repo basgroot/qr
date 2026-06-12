@@ -34,11 +34,16 @@ A camera-based QR scanner intended primarily for mobile devices (also works on l
 2. Tap **Start camera** and grant the camera permission prompt.
 3. Point the rear camera at a QR code; it decodes automatically (with a short vibration on supported devices).
 4. The decoded value is shown below as plain text, with a **Copy** button to copy it to the clipboard.
-5. Use **Flip** to switch between front/rear cameras, or **Scan again** to restart.
+5. The **estimated tilt angle** of the code at the moment of capture is shown (e.g. `~23° (licht schuin)`), and a live readout appears over the camera while scanning.
+6. Use **Flip** to switch between front/rear cameras, or **Scan again** to restart.
 
 ### How decoding works
 
 The scanner uses the browser's native **`BarcodeDetector`** API when available (fast, no extra work), and automatically falls back to the **[`jsQR`](https://github.com/cozmo/jsQR)** library (loaded from jsDelivr CDN) on browsers that lack it — notably most versions of Safari/iOS.
+
+### Tilt-angle estimate
+
+A QR code is physically square, so when it is tilted the perspective makes one pair of opposite edges shorter than the other (foreshortening). The scanner reads the four corner points (`code.location` from jsQR, `cornerPoints` from `BarcodeDetector`), compares the average length of the horizontal vs. vertical edges, and derives the tilt as `acos(short / long)`. Because it measures the QR's own edges, the estimate is unaffected by in-plane rotation. It is an approximation (single dominant tilt axis, no full perspective solve), so treat it as an indication rather than a precise measurement.
 
 ### Serving over HTTPS for testing
 

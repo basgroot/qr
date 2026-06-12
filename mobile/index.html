@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>QR Code Scanner</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f0f2f5;
+      font-family: system-ui, sans-serif;
+      padding: 1rem;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.10);
+      padding: 1.75rem 1.5rem;
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: #1a1a2e;
+      text-align: center;
+    }
+
+    .scanner {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background: #000;
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* Scan-region overlay frame */
+    .reticle {
+      position: absolute;
+      inset: 15%;
+      border: 3px solid rgba(255,255,255,0.85);
+      border-radius: 12px;
+      box-shadow: 0 0 0 100vmax rgba(0,0,0,0.25);
+      pointer-events: none;
+      display: none;
+    }
+
+    .scanner.active .reticle { display: block; }
+
+    .placeholder {
+      position: absolute;
+      color: #9ca3af;
+      font-size: 0.9rem;
+      text-align: center;
+      padding: 1rem;
+    }
+
+    .scanner.active .placeholder { display: none; }
+
+    button {
+      padding: 0.7rem 1.2rem;
+      background: #6366f1;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover { background: #4f46e5; }
+    button:active { background: #4338ca; }
+    button:disabled { background: #c7c9f5; cursor: default; }
+
+    .controls {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .controls button { flex: 1; }
+
+    .controls button.secondary {
+      background: #f3f4f6;
+      color: #374151;
+    }
+    .controls button.secondary:hover { background: #e5e7eb; }
+
+    .result {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .result label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #4b5563;
+    }
+
+    .result-box {
+      padding: 0.75rem 0.9rem;
+      border: 1.5px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      word-break: break-all;
+      background: #f9fafb;
+      min-height: 2.6rem;
+      color: #1a1a2e;
+    }
+
+    .result-box a { color: #6366f1; }
+
+    .result-actions {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .result-actions button {
+      flex: 1;
+      font-size: 0.9rem;
+      padding: 0.55rem 0.8rem;
+    }
+
+    .error {
+      color: #ef4444;
+      font-size: 0.9rem;
+      text-align: center;
+    }
+
+    .hint {
+      font-size: 0.8rem;
+      color: #9ca3af;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>QR Code Scanner</h1>
+
+    <div class="scanner" id="scanner">
+      <video id="video" playsinline muted></video>
+      <div class="reticle"></div>
+      <div class="placeholder" id="placeholder">Camera preview will appear here</div>
+    </div>
+
+    <div class="controls">
+      <button id="start-btn">Start camera</button>
+      <button id="switch-btn" class="secondary" style="display:none">Flip</button>
+    </div>
+
+    <div class="result" id="result" style="display:none">
+      <label>Scanned result</label>
+      <div class="result-box" id="result-box"></div>
+      <div class="result-actions">
+        <button id="copy-btn" class="secondary">Copy</button>
+        <button id="rescan-btn">Scan again</button>
+      </div>
+    </div>
+
+    <div class="error" id="error"></div>
+    <div class="hint">Camera access requires HTTPS (or localhost).</div>
+  </div>
+
+  <!-- Fallback decoder for browsers without the native BarcodeDetector API -->
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script>
+    const video       = document.getElementById('video');
+    const scanner     = document.getElementById('scanner');
+    const placeholder = document.getElementById('placeholder');
+    const startBtn    = document.getElementById('start-btn');
+    const switchBtn   = document.getElementById('switch-btn');
+    const result      = document.getElementById('result');
+    const resultBox   = document.getElementById('result-box');
+    const copyBtn     = document.getElementById('copy-btn');
+    const rescanBtn   = document.getElementById('rescan-btn');
+    const errorEl     = document.getElementById('error');
+
+    let stream = null;
+    let scanning = false;
+    let rafId = null;
+    let facingMode = 'environment'; // rear camera by default
+    let detector = null;            // native BarcodeDetector if available
+    let canvas, ctx;                // used for the jsQR fallback
+
+    // Prefer the native BarcodeDetector API when the browser supports QR codes.
+    async function initDetector() {
+      if (!('BarcodeDetector' in window)) return null;
+      try {
+        const formats = await BarcodeDetector.getSupportedFormats();
+        if (formats.includes('qr_code')) {
+          return new BarcodeDetector({ formats: ['qr_code'] });
+        }
+      } catch (_) { /* fall through to jsQR */ }
+      return null;
+    }
+
+    async function startCamera() {
+      errorEl.textContent = '';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        errorEl.textContent = 'Camera API not available in this browser.';
+        return;
+      }
+
+      stopCamera();
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode } },
+          audio: false
+        });
+      } catch (err) {
+        errorEl.textContent =
+          err.name === 'NotAllowedError'
+            ? 'Camera permission denied.'
+            : 'Could not access the camera: ' + err.message;
+        return;
+      }
+
+      video.srcObject = stream;
+      await video.play();
+
+      scanner.classList.add('active');
+      startBtn.textContent = 'Stop camera';
+      switchBtn.style.display = 'block';
+      result.style.display = 'none';
+
+      detector = await initDetector();
+      if (!detector) {
+        canvas = document.createElement('canvas');
+        ctx = canvas.getContext('2d', { willReadFrequently: true });
+      }
+
+      scanning = true;
+      scanLoop();
+    }
+
+    function stopCamera() {
+      scanning = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+      scanner.classList.remove('active');
+      startBtn.textContent = 'Start camera';
+      switchBtn.style.display = 'none';
+    }
+
+    async function scanLoop() {
+      if (!scanning) return;
+
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        let value = null;
+
+        try {
+          if (detector) {
+            const codes = await detector.detect(video);
+            if (codes.length) value = codes[0].rawValue;
+          } else {
+            canvas.width  = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const code = jsQR(imgData.data, imgData.width, imgData.height, {
+              inversionAttempts: 'dontInvert'
+            });
+            if (code) value = code.data;
+          }
+        } catch (_) { /* keep scanning */ }
+
+        if (value) {
+          onDetected(value);
+          return;
+        }
+      }
+
+      rafId = requestAnimationFrame(scanLoop);
+    }
+
+    function onDetected(value) {
+      scanning = false;
+      stopCamera();
+
+      // Light haptic feedback where supported
+      if (navigator.vibrate) navigator.vibrate(120);
+
+      // Always display the raw scanned code as plain text
+      resultBox.textContent = value;
+
+      copyBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          copyBtn.textContent = 'Copied!';
+          setTimeout(() => (copyBtn.textContent = 'Copy'), 1500);
+        } catch (_) {
+          copyBtn.textContent = 'Copy failed';
+        }
+      };
+
+      result.style.display = 'flex';
+    }
+
+    startBtn.addEventListener('click', () => {
+      if (scanning) stopCamera();
+      else startCamera();
+    });
+
+    switchBtn.addEventListener('click', () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      startCamera();
+    });
+
+    rescanBtn.addEventListener('click', () => {
+      result.style.display = 'none';
+      startCamera();
+    });
+  </script>
+</body>
+</html>

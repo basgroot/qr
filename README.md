@@ -1,18 +1,23 @@
-# QR Code Generator
+# QR Code Toolkit
 
-A single-file, zero-dependency QR code generator that runs entirely in the browser. No build step, no server, no install.
+Two single-file, zero-build web apps that run entirely in the browser. No server, no install.
 
-## Usage
+## Apps
 
-Open `index.html` in any modern browser and:
+| App | Path | Purpose |
+|---|---|---|
+| **Generator** | `browser/index.html` | Create QR codes from text/URLs, with optional centred logo overlay. |
+| **Scanner** | `mobile/index.html` | Use a phone (or laptop) camera to scan and decode QR codes. |
+
+## Generator (`browser/index.html`)
+
+Open the file in any modern browser and:
 
 1. Type or paste text (or a URL) into the input field.
 2. Click **Generate** (or press `Enter`).
 3. The QR code appears below the form.
 
-## Logo overlay (optional)
-
-A logo can be embedded in the centre of the QR code:
+### Logo overlay (optional)
 
 1. Click **Upload logo** and pick any image file (PNG with transparency works best).
 2. A small preview appears next to the button.
@@ -21,7 +26,34 @@ A logo can be embedded in the centre of the QR code:
 
 When a logo is present, error correction is automatically raised to level **H** (30 % redundancy), keeping the code scannable despite the overlaid image.
 
-## How it works
+## Scanner (`mobile/index.html`)
+
+A camera-based QR scanner intended primarily for mobile devices (also works on laptops with a webcam).
+
+1. Open the page on the device. **It must be served over HTTPS** (or `localhost`) — browsers block camera access on plain `http://`.
+2. Tap **Start camera** and grant the camera permission prompt.
+3. Point the rear camera at a QR code; it decodes automatically.
+4. The result is shown below. URLs become clickable, and a **Copy** button is provided.
+5. Use **Flip** to switch between front/rear cameras, or **Scan again** to restart.
+
+### How decoding works
+
+The scanner uses the browser's native **`BarcodeDetector`** API when available (fast, no extra work), and automatically falls back to the **[`jsQR`](https://github.com/cozmo/jsQR)** library (loaded from jsDelivr CDN) on browsers that lack it — notably most versions of Safari/iOS.
+
+### Serving over HTTPS for testing
+
+Camera access needs a secure context. Quick options:
+
+```sh
+# From the repo root, any static server works. Examples:
+npx serve .            # then open the printed https/localhost URL
+python -m http.server  # localhost only (fine for desktop testing)
+```
+
+To test on a real phone, expose `localhost` over HTTPS with a tunnel such as
+`ngrok http 3000` (or similar) and open the generated `https://` URL on the phone.
+
+## How the generator works
 
 | Concern | Detail |
 |---|---|
@@ -32,10 +64,12 @@ When a logo is present, error correction is automatically raised to level **H** 
 ## Files
 
 ```
-index.html   — entire application (HTML + CSS + JS, ~250 lines)
-README.md    — this file
+browser/index.html   — QR generator (HTML + CSS + JS)
+mobile/index.html    — QR scanner   (HTML + CSS + JS)
+README.md            — this file
 ```
 
 ## Browser support
 
-Any browser that supports the Canvas 2D API and `FileReader` (all modern browsers).
+- **Generator:** any browser with the Canvas 2D API and `FileReader` (all modern browsers).
+- **Scanner:** any browser with `getUserMedia` (camera). Native decoding on Chrome/Edge/Android via `BarcodeDetector`; `jsQR` fallback covers Safari/iOS and others.
